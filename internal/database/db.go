@@ -304,6 +304,9 @@ func (db *DB) seedIfEmpty(seedPath string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec("PRAGMA defer_foreign_keys = ON"); err != nil {
+		return err
+	}
 
 	stmt, err := tx.Prepare(`INSERT INTO games (id, parent_id, name, url, image, min_players, max_players, best_players, complexity, rating, bgg_url, created_at, updated_at) 
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -1058,4 +1061,17 @@ func FormatExpansionName(expansionName, parentName string) string {
 	}
 
 	return expansionName
+}
+
+// UpdatePlayerCounts sets a game's min/max/best player counts, as refreshed
+// from BoardGameGeek. It reports whether anything changed.
+func (db *DB) UpdatePlayerCounts(id int64, minPlayers, maxPlayers int, bestPlayers string) (bool, error) {
+	res, err := db.Exec(`UPDATE games SET min_players = ?, max_players = ?, best_players = ?, updated_at = ?
+		WHERE id = ? AND (min_players IS NOT ? OR max_players IS NOT ? OR best_players IS NOT ?)`,
+		minPlayers, maxPlayers, bestPlayers, time.Now().UTC(), id, minPlayers, maxPlayers, bestPlayers)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

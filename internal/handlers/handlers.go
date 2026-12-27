@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 
 	"context"
@@ -25,6 +27,14 @@ type Handler struct {
 	pages    map[string]*template.Template
 	partials *template.Template
 	oidc     *auth.OIDCService
+
+	// bggRefresh tracks the admin "refresh player counts from BGG" job.
+	bggRefresh bggRefreshJob
+	// bggBaseURL and bggPause override the BGG endpoint and the wait
+	// between requests (tests only).
+	bggBaseURL string
+	bggPause   *time.Duration
+	oidcMu     sync.Mutex
 }
 
 type PageData struct {
@@ -116,7 +126,8 @@ type SectionGroup struct {
 
 func New(db *database.DB, cfg *config.Config, tmplDir string) (*Handler, error) {
 	funcMap := template.FuncMap{
-		"formatSize": backup.FormatFileSize,
+		"formatSize":  backup.FormatFileSize,
+		"playerRange": formatPlayerRange,
 		"formatDate": func(t interface{}) string {
 			if tm, ok := t.(database.Game); ok {
 				return tm.CreatedAt.Format("Jan 02, 2006")
@@ -159,6 +170,45 @@ func New(db *database.DB, cfg *config.Config, tmplDir string) (*Handler, error) 
 		partials: partialsTmpl,
 		oidc:     oidc,
 	}, nil
+}
+
+// formatPlayerRange renders a player count for badges: "2 Players" when min
+// and max match, "1 Player" for solo-only games, otherwise "1-4 Players".
+func formatPlayerRange(minPlayers, maxPlayers int) string {
+	if maxPlayers < minPlayers {
+		maxPlayers = minPlayers
+	}
+	if minPlayers == maxPlayers {
+		if minPlayers == 1 {
+			return "1 Player"
+		}
+		return fmt.Sprintf("%d Players", minPlayers)
+	}
+	return fmt.Sprintf("%d-%d Players", minPlayers, maxPlayers)
+}
+
+// oidcService returns a ready OIDC service, retrying provider discovery if it
+// failed at startup (e.g. the identity provider was not reachable yet).
+// Returns nil when OIDC is disabled or still unavailable.
+func (h *Handler) oidcService() *auth.OIDCService {
+	if !h.cfg.OIDCEnabled {
+		return nil
+	}
+	h.oidcMu.Lock()
+	defer h.oidcMu.Unlock()
+	if h.oidc.IsEnabled() {
+		return h.oidc
+	}
+	svc, err := auth.NewOIDCService(context.Background(), h.cfg.OIDCIssuerURL, h.cfg.OIDCClientID, h.cfg.OIDCClientSecret, h.cfg.OIDCRedirectURL, h.cfg.OIDCEnabled)
+	if err != nil {
+		log.Printf("[bgtags] OIDC provider still unavailable: %v", err)
+		return nil
+	}
+	h.oidc = svc
+	if !svc.IsEnabled() {
+		return nil
+	}
+	return svc
 }
 
 func (h *Handler) getBaseURL(r *http.Request) string {

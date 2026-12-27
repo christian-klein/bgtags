@@ -65,7 +65,7 @@
                             {{if gt .Rating 0.0}}
                             <span class="sticker-rating">⭐ {{printf "%.1f" .Rating}}</span>
                             {{end}}
-                            <span class="sticker-players">👥 {{.MinPlayers}}-{{.MaxPlayers}} Players{{if .BestPlayers}} (Best: {{.BestPlayers}}){{end}}</span>
+                            <span class="sticker-players">👥 {{playerRange .MinPlayers .MaxPlayers}}{{if .BestPlayers}} (Best: {{.BestPlayers}}){{end}}</span>
                         </div>
                     </div>
                     <div class="sticker-middle">

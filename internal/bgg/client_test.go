@@ -121,3 +121,51 @@ func TestExtractBggIDFromURL(t *testing.T) {
 		}
 	}
 }
+
+func TestGetThingsDetailsBatch(t *testing.T) {
+	var gotQuery string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query().Get("id")
+		w.Header().Set("Content-Type", "application/xml")
+		w.Write([]byte(sampleThingXML))
+	}))
+	defer server.Close()
+
+	client := NewClient("")
+	client.BaseURL = server.URL
+
+	got, err := client.GetThingsDetails([]int{167791, 999})
+	if err != nil {
+		t.Fatalf("GetThingsDetails failed: %v", err)
+	}
+	if gotQuery != "167791,999" {
+		t.Errorf("expected ids joined with commas, got %q", gotQuery)
+	}
+	d, ok := got[167791]
+	if !ok || d.MinPlayers != 1 || d.MaxPlayers != 5 || d.BestPlayers != "3" {
+		t.Errorf("unexpected details for 167791: %+v", d)
+	}
+	if _, ok := got[999]; ok {
+		t.Errorf("did not expect details for an id BGG didn't return")
+	}
+
+	if _, err := client.GetThingsDetails(make([]int, MaxThingIDs+1)); err == nil {
+		t.Errorf("expected an error for more than %d ids", MaxThingIDs)
+	}
+}
+
+func TestGetThingsDetailsStatusError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+
+	client := NewClient("")
+	client.BaseURL = server.URL
+
+	_, err := client.GetThingsDetails([]int{1})
+	se, ok := err.(*StatusError)
+	if !ok || se.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected a 429 StatusError, got %v", err)
+	}
+}

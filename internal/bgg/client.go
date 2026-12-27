@@ -224,7 +224,73 @@ func (c *Client) GetThingDetails(bggID int) (*GameDetails, error) {
 		return nil, fmt.Errorf("no game found on BGG with ID %d", bggID)
 	}
 
-	item := rawResp.Items[0]
+	return detailsFromItem(rawResp.Items[0]), nil
+}
+
+// MaxThingIDs is the most ids BGG's thing endpoint accepts in one request.
+const MaxThingIDs = 20
+
+// GetThingsDetails fetches metadata for up to MaxThingIDs BGG ids in one
+// request and returns them keyed by BGG id. Ids BGG doesn't know are absent.
+func (c *Client) GetThingsDetails(bggIDs []int) (map[int]*GameDetails, error) {
+	if len(bggIDs) == 0 {
+		return map[int]*GameDetails{}, nil
+	}
+	if len(bggIDs) > MaxThingIDs {
+		return nil, fmt.Errorf("too many bgg ids in one request: %d (max %d)", len(bggIDs), MaxThingIDs)
+	}
+	ids := make([]string, len(bggIDs))
+	for i, id := range bggIDs {
+		if id <= 0 {
+			return nil, fmt.Errorf("invalid bgg ID: %d", id)
+		}
+		ids[i] = strconv.Itoa(id)
+	}
+
+	u := fmt.Sprintf("%s/thing?id=%s&stats=1", c.BaseURL, strings.Join(ids, ","))
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "bgtags/2.0")
+	if c.ApiToken != "" {
+		req.Header.Set("Authorization", "Bearer "+c.ApiToken)
+	}
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, &StatusError{Code: resp.StatusCode, Body: strings.TrimSpace(string(body))}
+	}
+
+	var rawResp rawThingResponse
+	if err := xml.NewDecoder(resp.Body).Decode(&rawResp); err != nil {
+		return nil, err
+	}
+	out := make(map[int]*GameDetails, len(rawResp.Items))
+	for _, item := range rawResp.Items {
+		out[item.ID] = detailsFromItem(item)
+	}
+	return out, nil
+}
+
+// StatusError is a non-200 answer from BGG. Code 429 or 202 means "slow
+// down / try again later".
+type StatusError struct {
+	Code int
+	Body string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("BGG API Error: status %d (%s)", e.Code, e.Body)
+}
+
+func detailsFromItem(item rawThingItem) *GameDetails {
 	details := &GameDetails{
 		ID:          item.ID,
 		Thumbnail:   item.Thumbnail,
@@ -252,7 +318,7 @@ func (c *Client) GetThingDetails(bggID int) (*GameDetails, error) {
 	// Determine best player count from community poll
 	details.BestPlayers = extractBestPlayers(item.Polls)
 
-	return details, nil
+	return details
 }
 
 func extractBestPlayers(polls []struct {
