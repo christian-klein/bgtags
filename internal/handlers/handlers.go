@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"context"
@@ -25,6 +26,13 @@ type Handler struct {
 	pages    map[string]*template.Template
 	partials *template.Template
 	oidc     *auth.OIDCService
+
+	// bggRefresh tracks the admin "refresh player counts from BGG" job.
+	bggRefresh bggRefreshJob
+	// bggBaseURL and bggPause override the BGG endpoint and the wait
+	// between requests (tests only).
+	bggBaseURL string
+	bggPause   *time.Duration
 }
 
 type PageData struct {
@@ -116,7 +124,8 @@ type SectionGroup struct {
 
 func New(db *database.DB, cfg *config.Config, tmplDir string) (*Handler, error) {
 	funcMap := template.FuncMap{
-		"formatSize": backup.FormatFileSize,
+		"formatSize":  backup.FormatFileSize,
+		"playerRange": formatPlayerRange,
 		"formatDate": func(t interface{}) string {
 			if tm, ok := t.(database.Game); ok {
 				return tm.CreatedAt.Format("Jan 02, 2006")
@@ -159,6 +168,21 @@ func New(db *database.DB, cfg *config.Config, tmplDir string) (*Handler, error) 
 		partials: partialsTmpl,
 		oidc:     oidc,
 	}, nil
+}
+
+// formatPlayerRange renders a player count for badges: "2 Players" when min
+// and max match, "1 Player" for solo-only games, otherwise "1-4 Players".
+func formatPlayerRange(minPlayers, maxPlayers int) string {
+	if maxPlayers < minPlayers {
+		maxPlayers = minPlayers
+	}
+	if minPlayers == maxPlayers {
+		if minPlayers == 1 {
+			return "1 Player"
+		}
+		return fmt.Sprintf("%d Players", minPlayers)
+	}
+	return fmt.Sprintf("%d-%d Players", minPlayers, maxPlayers)
 }
 
 func (h *Handler) getBaseURL(r *http.Request) string {

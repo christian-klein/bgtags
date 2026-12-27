@@ -319,6 +319,26 @@
                 </div>
             </form>
         </div>
+        <div class="admin-card" style="margin-top: 1.5rem;">
+            <div style="margin-bottom: 1rem;">
+                <h3 style="font-size:1.1rem;margin-bottom:0.25rem;">Player Counts from BoardGameGeek</h3>
+                <p class="backup-info">
+                    Looks up every game that has a BGG link and replaces its min, max and best player counts with BGG's.
+                    It runs in the background and takes a few minutes, because BGG limits how fast it can be asked.
+                </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+                <button type="button"
+                        class="btn btn-primary"
+                        hx-post="/admin/bgg-refresh"
+                        hx-target="#bgg-refresh-status"
+                        hx-swap="outerHTML"
+                        hx-confirm="Update player counts for all games from BoardGameGeek?">
+                    🔄 Refresh Player Counts
+                </button>
+                <div id="bgg-refresh-status" hx-get="/admin/bgg-refresh" hx-trigger="load" hx-swap="outerHTML"></div>
+            </div>
+        </div>
     </div>
 </div>
 

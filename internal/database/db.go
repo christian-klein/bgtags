@@ -1062,3 +1062,16 @@ func FormatExpansionName(expansionName, parentName string) string {
 
 	return expansionName
 }
+
+// UpdatePlayerCounts sets a game's min/max/best player counts, as refreshed
+// from BoardGameGeek. It reports whether anything changed.
+func (db *DB) UpdatePlayerCounts(id int64, minPlayers, maxPlayers int, bestPlayers string) (bool, error) {
+	res, err := db.Exec(`UPDATE games SET min_players = ?, max_players = ?, best_players = ?, updated_at = ?
+		WHERE id = ? AND (min_players IS NOT ? OR max_players IS NOT ? OR best_players IS NOT ?)`,
+		minPlayers, maxPlayers, bestPlayers, time.Now().UTC(), id, minPlayers, maxPlayers, bestPlayers)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
