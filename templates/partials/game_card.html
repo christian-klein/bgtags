@@ -1,7 +1,7 @@
 {{define "game_card.html"}}
 <article class="game-card">
     <div class="card-media">
-        <a href="{{.RulesHubURL}}" class="card-media-link" title="Open {{.Name}} rules & guides" aria-label="Open {{.Name}} rules and guides">
+        <a href="/games/{{.ID}}/rules" class="card-media-link" title="Open {{.Name}} rules & guides" aria-label="Open {{.Name}} rules and guides">
             <img src="/img/{{.Image}}" alt="{{.Name}}" class="game-cover" loading="lazy">
         </a>
         <button type="button" 
@@ -30,7 +30,7 @@
             </div>
         </div>
         <div class="card-actions">
-            <a href="{{.RulesHubURL}}" class="btn btn-primary">
+            <a href="/games/{{.ID}}/rules" class="btn btn-primary">
                 📖 Rules & Guides
             </a>
             {{if .BggURL}}

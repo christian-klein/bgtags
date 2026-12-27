@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -33,6 +34,7 @@ type Handler struct {
 	// between requests (tests only).
 	bggBaseURL string
 	bggPause   *time.Duration
+	oidcMu     sync.Mutex
 }
 
 type PageData struct {
@@ -183,6 +185,30 @@ func formatPlayerRange(minPlayers, maxPlayers int) string {
 		return fmt.Sprintf("%d Players", minPlayers)
 	}
 	return fmt.Sprintf("%d-%d Players", minPlayers, maxPlayers)
+}
+
+// oidcService returns a ready OIDC service, retrying provider discovery if it
+// failed at startup (e.g. the identity provider was not reachable yet).
+// Returns nil when OIDC is disabled or still unavailable.
+func (h *Handler) oidcService() *auth.OIDCService {
+	if !h.cfg.OIDCEnabled {
+		return nil
+	}
+	h.oidcMu.Lock()
+	defer h.oidcMu.Unlock()
+	if h.oidc.IsEnabled() {
+		return h.oidc
+	}
+	svc, err := auth.NewOIDCService(context.Background(), h.cfg.OIDCIssuerURL, h.cfg.OIDCClientID, h.cfg.OIDCClientSecret, h.cfg.OIDCRedirectURL, h.cfg.OIDCEnabled)
+	if err != nil {
+		log.Printf("[bgtags] OIDC provider still unavailable: %v", err)
+		return nil
+	}
+	h.oidc = svc
+	if !svc.IsEnabled() {
+		return nil
+	}
+	return svc
 }
 
 func (h *Handler) getBaseURL(r *http.Request) string {

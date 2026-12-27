@@ -23,8 +23,13 @@ func (h *Handler) getOAuthRedirectURI(r *http.Request) string {
 }
 
 func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
-	if !h.cfg.OIDCEnabled || h.oidc == nil || !h.oidc.IsEnabled() {
+	if !h.cfg.OIDCEnabled {
 		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	oidcSvc := h.oidcService()
+	if oidcSvc == nil {
+		http.Error(w, "Sign-in is temporarily unavailable: the identity provider could not be reached. Please try again shortly.", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -48,13 +53,18 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	setTempCookie(w, cookieOAuthReturnTo, returnTo, 300, isTLS)
 
 	redirectURI := h.getOAuthRedirectURI(r)
-	authURL := h.oidc.AuthURL(state, challenge, redirectURI)
+	authURL := oidcSvc.AuthURL(state, challenge, redirectURI)
 	http.Redirect(w, r, authURL, http.StatusFound)
 }
 
 func (h *Handler) HandleAuthCallback(w http.ResponseWriter, r *http.Request) {
-	if !h.cfg.OIDCEnabled || h.oidc == nil || !h.oidc.IsEnabled() {
+	if !h.cfg.OIDCEnabled {
 		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	oidcSvc := h.oidcService()
+	if oidcSvc == nil {
+		http.Error(w, "Sign-in is temporarily unavailable: the identity provider could not be reached. Please try again shortly.", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -86,7 +96,7 @@ func (h *Handler) HandleAuthCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	redirectURI := h.getOAuthRedirectURI(r)
-	claims, err := h.oidc.ExchangeCode(r.Context(), code, verifierCookie.Value, redirectURI)
+	claims, err := oidcSvc.ExchangeCode(r.Context(), code, verifierCookie.Value, redirectURI)
 	if err != nil {
 		log.Printf("OIDC code exchange failed: %v", err)
 		http.Error(w, "Failed to authenticate with identity provider", http.StatusInternalServerError)
